@@ -16,6 +16,14 @@
     letter-spacing: .06em; color: #ececf1; white-space: pre;
   }
   #caret { display: inline-block; width: 1.5px; height: 1.05em; margin-left: 3px; vertical-align: -.16em; background: #fff; }
+  #wish {
+    position: fixed; inset: 0 0 max(27vh, 150px); padding: 0 20px; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+    font: 300 24px/1.75 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; letter-spacing: .03em; color: #f4f6fc;
+  }
+  #wish div { opacity: 0; }
+  #wish div:nth-last-child(2) { margin-top: 18px; }
+  #wish div:last-child { margin-top: 22px; font-size: 18px; color: #ff8fb8; }
   #panel {
     position: fixed; left: 50%; bottom: 0; transform: translateX(-50%);
     width: min(92vw, 560px); height: 27vh; min-height: 150px; overflow: hidden;
@@ -37,6 +45,7 @@
 <body>
 <canvas id="flower"></canvas>
 <div id="title"><span id="typed"></span><span id="caret"></span></div>
+<div id="wish"></div>
 <div id="panel">
   <div id="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span>daisy.py — main()</span></div>
   <div id="view"><div id="code"></div></div>
@@ -48,7 +57,14 @@ const TITLE  = 'для тебя:';          // надпись сверху
 const WORDS  = ['для', 'тебя'];      // слова, из которых сложен цветок
 const LOVE   = '# i love you elya ♥'; // последняя строка в окне с кодом
 const HOLD   = 17;                   // на какой секунде цветок начинает рассыпаться
-const PERIOD = 20;                   // через сколько секунд всё повторяется
+// поздравление, которое появляется после ромашки: строка и секунда её появления
+const WISH   = [
+  ['это наша вторая зима,', 18.8],
+  ['есть с чем поздравить!', 20.4],
+  ['ценю тебя, люблю.', 22.6],
+  ['от Матвея', 24.8],
+];
+const PERIOD = 32;                   // через сколько секунд всё повторяется
 // Цвета от тени к свету: лепестки и серединка
 const PETAL_RAMP = ['#0b0e1c', '#28304f', '#5a688f', '#a3b0d0', '#e6ecfa', '#ffffff'];
 const DISC_RAMP  = ['#2b1200', '#7a3a00', '#c97a00', '#ffb300', '#ffd93b', '#fff3a6'];
@@ -149,7 +165,7 @@ function resize() {
   W = innerWidth; H = innerHeight;
   canvas.width = round(W * dpr); canvas.height = round(H * dpr);
   // размеры клетки — целые физические пиксели, чтобы буквы были чёткими
-  gw = max(4, round(min(W, H * 0.6) / 89 * dpr)); gh = round(gw * 1.53);
+  gw = max(4, round(min(W, H * 0.6) / 104 * dpr)); gh = round(gw * 1.53);
   cw = gw; ch = gh;
   cols = ceil(canvas.width / cw); rows = ceil(canvas.height / ch);
   zbuf = new Float32Array(cols * rows); light = new Float32Array(cols * rows); kind = new Uint8Array(cols * rows);
@@ -246,6 +262,19 @@ function drawDisc(grow, yaw) {
   }
 }
 
+// ── снег из звёздочек после ромашки ──
+function drawSnow(t) {
+  const power = smooth(HOLD + 0.8, HOLD + 3, t) * (1 - smooth(PERIOD - 1.8, PERIOD - 0.3, t));
+  if (power <= 0) return;
+  for (let i = 0; i < 70; i++) {
+    const near = rnd(i + 900), size = mix(0.8, 1.7, near), speed = mix(0.035, 0.085, near);
+    const y = ((rnd(i + 300) + t * speed) % 1) * (rows + 4) - 2;
+    const x = rnd(i + 600) * cols + sin(t * 0.7 + i) * 1.6;
+    ctx.globalAlpha = power * mix(0.18, 0.7, near);
+    ctx.drawImage(atlas, STAR * gw, (LEVELS - 1) * gh, gw, gh, x * cw, y * ch, gw * size, gh * size);
+  }
+}
+
 function render(t, clock) {
   zbuf.fill(-1e9);
   const grow = smooth(0.3, 2.6, t), bloom = smooth(1.1, 4.9, t), gone = (t - HOLD) / 2;
@@ -285,6 +314,7 @@ function render(t, clock) {
   ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true;
   ctx.globalAlpha = 0.26; ctx.drawImage(glow, 0, 0, cols * cw, rows * ch);
   ctx.globalAlpha = 0.24; ctx.drawImage(soft, 0, 0, cols * cw, rows * ch);
+  drawSnow(t);
 }
 
 // ── надпись и окно с кодом ──
@@ -305,13 +335,24 @@ const loveEl = document.createElement('span');
 loveEl.className = 'love';
 codeEl.lastElementChild.append(loveEl);
 const LOVE_AT = HOLD - 5;
+const wishEls = WISH.map(([text]) => {
+  const el = document.createElement('div');
+  el.textContent = text;
+  return document.getElementById('wish').appendChild(el);
+});
 let active = -1;
 
 function renderText(t, clock) {
   const n = floor(clamp((t - 0.3) / 1.4) * TITLE.length);
   const text = t > HOLD + 1.2 ? '' : TITLE.slice(0, n);
   if (typed.textContent !== text) typed.textContent = text;
-  caret.style.opacity = clock % 1 < 0.55 ? 1 : 0;
+  caret.style.opacity = clock % 1 < 0.55 && t < HOLD + 1.2 ? 1 : 0;
+  const leave = 1 - smooth(PERIOD - 1.8, PERIOD - 0.5, t);
+  wishEls.forEach((el, i) => {
+    const k = smooth(WISH[i][1], WISH[i][1] + 1.3, t);
+    el.style.opacity = k * leave;
+    el.style.transform = `translateY(${(1 - k) * 10}px)`;
+  });
   const love = LOVE.slice(0, floor(clamp((t - LOVE_AT) / 1.8) * LOVE.length));
   if (loveEl.textContent !== love) loveEl.textContent = love;
   const line = min(CODE.length - 1, floor(t / LOVE_AT * (CODE.length - 1)));
